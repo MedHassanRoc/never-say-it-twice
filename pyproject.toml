@@ -1,0 +1,7 @@
+# Tool configuration only: the plugin itself is not a Python package.
+
+[tool.ruff]
+target-version = "py38"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
