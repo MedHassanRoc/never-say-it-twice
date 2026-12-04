@@ -2,6 +2,7 @@
 
 [tool.ruff]
 target-version = "py38"
+src = [".", "solution/lib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

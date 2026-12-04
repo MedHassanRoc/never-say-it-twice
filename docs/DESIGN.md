@@ -31,6 +31,7 @@
 | `quote` | The user's own words. |
 | `who` | Defaults to git `user.name`, else `"user"`. |
 | `when` | Set by the hook, never by Claude. |
+| `source` | Set by the hook: `user` if the quote matches a user message in the transcript, else `claude` (and the unverified quote is dropped). |
 | `id` | Set by the hook (`r1`, `r2`, …). Shown in the rendered rules, so Claude can name a record later. |
 | `scope` | Path globs, or `"project"`. |
 | `trigger` | A Bash command prefix anchored at the start, or `{"tool":"Edit\|Write","glob":…}`. Nothing else. |
@@ -92,6 +93,8 @@
 solution/
   hooks/hooks.json, run.sh
   hooks/handlers/   session_start, user_prompt_submit, pre_tool_use, post_tool_use_failure, stop
-  lib/nsit/         records, store, redact, render, conditions, triggers, stale, transcript
+  prompts/          protocol.md: what SessionStart tells Claude
+  lib/nsit/         records, store, redact, render, transcript, cues, capture, hook,
+                    conditions, triggers, stale (to come)
 tests/              unit tests of lib/nsit, plus run.sh/handlers as subprocesses
 ```

@@ -1,6 +1,7 @@
 import json
 
 import pytest
+
 from nsit.records import apply, new_memory, parse, record_hash, validate
 
 

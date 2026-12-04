@@ -86,7 +86,8 @@ def _scope(value: Any) -> tuple[Any, str | None]:
         return None, 'scope must be "project" or a list of path globs'
     globs = []
     for g in value:
-        if not isinstance(g, str) or not g.strip() or g.strip().startswith("/") or ".." in g:
+        if (not isinstance(g, str) or not g.strip() or g.strip().startswith("/") or ".." in g
+                or any(c in g for c in "\"\n\r")):
             return None, "scope globs must be relative paths inside the project"
         globs.append(g.strip())
     return sorted(set(globs)), None

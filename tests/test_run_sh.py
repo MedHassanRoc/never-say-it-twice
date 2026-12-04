@@ -16,6 +16,7 @@ def run(bin_dir: Path) -> subprocess.CompletedProcess:
     env = {
         "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
         "CLAUDE_PLUGIN_ROOT": str(ROOT),
+        "CLAUDE_PROJECT_DIR": str(bin_dir),
     }
     return subprocess.run(
         ["bash", str(RUN_SH), "session_start"],
@@ -27,13 +28,9 @@ def test_working_python_gives_session_context(tmp_path: Path) -> None:
     (tmp_path / "python3").symlink_to(sys.executable)
     result = run(tmp_path)
     assert result.returncode == 0, result.stderr
-    out = json.loads(result.stdout)
-    assert out == {
-        "hookSpecificOutput": {
-            "hookEventName": "SessionStart",
-            "additionalContext": "never-say-it-twice is loaded.",
-        }
-    }
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == "SessionStart"
+    assert out["additionalContext"] == (ROOT / "prompts" / "protocol.md").read_text()
 
 
 def test_broken_python_exits_0_with_system_message(tmp_path: Path) -> None:

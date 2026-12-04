@@ -2,6 +2,7 @@ import json
 import os
 
 import pytest
+
 from nsit import store
 from nsit.records import apply, new_memory
 

@@ -1,0 +1,161 @@
+"""Simulated hook calls: hook JSON piped into run.sh on a temporary project.
+
+These are not real Claude Code sessions: the transcript and the hook input are
+written by the test, in the shape Claude Code uses.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1] / "solution"
+RUN_SH = ROOT / "hooks" / "run.sh"
+RULES = Path(".claude/rules/never-say-it-twice")
+MEMORY = Path(".claude/never-say-it-twice/memory.json")
+
+
+@pytest.fixture
+def project(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    subprocess.run(["git", "init", "-q", str(proj)], check=True)
+    subprocess.run(["git", "-C", str(proj), "config", "user.name", "Ann Dev"], check=True)
+    (proj / ".env").write_text("STRIPE_KEY=rk_live_Zq81x\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    return proj
+
+
+def hook(project, handler, data, raw=None):
+    env = {"PATH": f"{project.parent / 'bin'}{os.pathsep}{os.environ['PATH']}",
+           "CLAUDE_PLUGIN_ROOT": str(ROOT), "CLAUDE_PROJECT_DIR": str(project), "HOME": str(project)}
+    result = subprocess.run(["bash", str(RUN_SH), handler], input=raw or json.dumps(data),
+                            capture_output=True, text=True, env=env, timeout=30, check=False)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def transcript(project, *user_texts):
+    path = project / "transcript.jsonl"
+    entries = [{"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": t}}
+               for t in user_texts]
+    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    return str(path)
+
+
+def nsit(*records):
+    return "Noted.\n\n```nsit\n" + "\n".join(json.dumps(r) for r in records) + "\n```"
+
+
+def stop(project, message, users, active=False):
+    return hook(project, "stop", {"hook_event_name": "Stop", "stop_hook_active": active,
+                                  "last_assistant_message": message,
+                                  "transcript_path": transcript(project, *users)})
+
+
+def memory(project):
+    return json.loads((project / MEMORY).read_text())
+
+
+DECISION = {"kind": "decision", "text": "Use pnpm, not npm", "why": "the lockfile is pnpm",
+            "quote": "we use pnpm here, never npm"}
+USER = "From now on: we use PNPM here, never npm."
+
+
+def test_session_start_injects_protocol_and_renders(project):
+    stop(project, nsit(DECISION), [USER])
+    (project / RULES / "project.md").unlink()
+    out = hook(project, "session_start", {"hook_event_name": "SessionStart", "source": "startup"})
+    assert "nsit" in out["hookSpecificOutput"]["additionalContext"]
+    assert (project / RULES / "project.md").exists()
+
+
+def test_user_prompt_submit_nudges_only_on_cues(project):
+    out = hook(project, "user_prompt_submit", {"prompt": "never deploy on Fridays"})
+    assert '"never"' in out["hookSpecificOutput"]["additionalContext"]
+    assert hook(project, "user_prompt_submit", {"prompt": "fix the login test"}) is None
+
+
+def test_stop_keeps_a_decision_with_who_when_source(project):
+    out = stop(project, nsit(DECISION), [USER])
+    assert out == {"systemMessage": "never-say-it-twice added r1: Use pnpm, not npm"}
+    (rec,) = memory(project)["records"]
+    assert rec["id"] == "r1" and rec["who"] == "Ann Dev" and rec["source"] == "user"
+    assert rec["quote"] == "we use pnpm here, never npm" and rec["when"].endswith("Z")
+    text = (project / RULES / "project.md").read_text()
+    assert "- r1 decision: Use pnpm, not npm Why: the lockfile is pnpm (Ann Dev, " in text
+
+
+def test_replaying_the_same_stop_changes_nothing(project):
+    stop(project, nsit(DECISION), [USER])
+    before = (project / MEMORY).read_text()
+    out = stop(project, nsit(DECISION), [USER])
+    assert out == {"systemMessage": "never-say-it-twice duplicate of r1: Use pnpm, not npm"}
+    assert (project / MEMORY).read_text() == before
+
+
+def test_unverified_quote_is_dropped_and_source_is_claude(project):
+    stop(project, nsit(dict(DECISION, quote="words the user never said")), ["fix the build"])
+    (rec,) = memory(project)["records"]
+    assert rec["source"] == "claude" and rec["who"] == "claude" and "quote" not in rec
+
+
+def test_scoped_record_goes_to_a_paths_file(project):
+    stop(project, nsit(dict(DECISION, scope=["web/**"])), [USER])
+    (scoped,) = [p for p in (project / RULES).iterdir() if p.name.startswith("scope-")]
+    assert scoped.read_text().startswith('---\npaths:\n  - "web/**"\n---')
+    assert not (project / RULES / "project.md").exists()
+
+
+def test_expire_removes_the_rendered_line(project):
+    stop(project, nsit(DECISION), [USER])
+    out = stop(project, nsit({"op": "expire", "id": "r1", "why": "moved to bun"}), ["we moved to bun"])
+    assert out == {"systemMessage": "never-say-it-twice expired r1: moved to bun"}
+    assert memory(project)["records"] == []
+    assert not (project / RULES / "project.md").exists()
+
+
+def test_invalid_record_blocks_once(project):
+    bad = nsit({"kind": "rule", "text": "x"})
+    out = stop(project, bad, [USER])
+    assert out["decision"] == "block" and "why is required" in out["reason"]
+    assert stop(project, bad, [USER], active=True) is None
+    assert not (project / MEMORY).exists()
+
+
+def test_cue_without_block_blocks_once(project):
+    out = stop(project, "Sure, done.", [USER])
+    assert out["decision"] == "block" and '"from now on"' in out["reason"]
+    assert stop(project, "Sure, done.", [USER], active=True) is None
+    assert stop(project, "Sure, done.", ["fix the login test"]) is None
+
+
+def test_secret_never_reaches_disk(project):
+    leaky = [dict(DECISION, text="Pay with key rk_live_Zq81x"),
+             {"kind": "rule", "text": "Use the vault", "why": "ghp_" + "a" * 36,
+              "quote": "my token is API_TOKEN=abc123"}]
+    out = stop(project, nsit(*leaky), [USER, "my token is API_TOKEN=abc123"])
+    assert out["decision"] == "block" and "text held a secret" in out["reason"]
+    assert "rk_live_Zq81x" not in json.dumps(out)
+    on_disk = (project / MEMORY).read_text() + "".join(p.read_text() for p in (project / RULES).iterdir())
+    for secret in ("rk_live_Zq81x", "ghp_", "abc123"):
+        assert secret not in on_disk
+    assert "Use the vault" in on_disk
+
+
+def test_corrupt_memory_fails_open_and_keeps_the_file(project):
+    (project / MEMORY).parent.mkdir(parents=True)
+    (project / MEMORY).write_text("{oops")
+    out = stop(project, nsit(DECISION), [USER])
+    assert out["systemMessage"].startswith("never-say-it-twice kept nothing:")
+    assert (project / MEMORY).read_text() == "{oops"
+
+
+@pytest.mark.parametrize("handler", ["session_start", "user_prompt_submit", "stop"])
+def test_bad_input_fails_open(project, handler):
+    assert hook(project, handler, None, raw="not json") is None

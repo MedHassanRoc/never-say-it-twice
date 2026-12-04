@@ -43,16 +43,20 @@ def load(path: Path) -> tuple[dict[str, Any] | None, str | None]:
 
 
 def save(path: Path, data: dict[str, Any]) -> None:
-    """Write memory.json atomically: a temp file in the same folder, then os.replace.
+    """Write memory.json atomically (see write_text_atomic)."""
+    write_text_atomic(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write a file atomically: a temp file in the same folder, then os.replace.
 
     If anything fails before the rename, the old file is untouched and the temp file is removed.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".memory.", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix="." + path.stem + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, str(path))
