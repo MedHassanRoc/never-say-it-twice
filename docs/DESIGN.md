@@ -1,0 +1,97 @@
+# Design
+
+**Core idea:** the main Claude does the understanding, the hooks do the bookkeeping. No model calls of our own and no network calls. The runtime is Python 3.8+ with the standard library only, started by `hooks/run.sh`.
+
+## How it works
+
+1. **Telling Claude what to keep.** At SessionStart, the plugin tells Claude how to record what matters. When the user states a decision, a rule or a correction, or Claude learns how the project really works after a failure, Claude ends its reply with a fenced block tagged `nsit`. The block holds one short JSON record per line. It stays visible, so the user sees what gets kept.
+2. **Saving the block.** The **Stop** hook reads `last_assistant_message` and runs each record through these steps:
+   - validate it;
+   - remove secrets;
+   - check the quote against the transcript;
+   - drop it if it is a duplicate;
+   - save it.
+
+   Hooks write the files directly, so this works in headless runs and asks for no permission.
+3. **Asking for a missing record.** When the user's prompt looks like a rule ("always", "never", "from now on", "we decided", "until", "instead of"), **UserPromptSubmit** adds a soft nudge to record it. If the reply still has no record, the **Stop** hook blocks once as a backstop and asks Claude to record it or say why not. `stop_hook_active` prevents loops.
+
+## Record format
+
+```
+{"kind":"rule","text":"Use pnpm, not npm","why":"lockfile is pnpm","quote":"we use pnpm here, never npm",
+ "scope":["frontend/**"],"trigger":{"tool":"Bash","prefix":"npm install"},
+ "until":{"merged":"redesign"},"replaces":"- Run `npm install` first"}
+{"op":"expire","id":"r3","why":"redesign merged"}
+```
+
+| Field | Rules |
+|---|---|
+| `kind` | `decision`, `rule` or `lesson` |
+| `text`, `why` | Required. One line each. |
+| `quote` | The user's own words. |
+| `who` | Defaults to git `user.name`, else `"user"`. |
+| `when` | Set by the hook, never by Claude. |
+| `id` | Set by the hook (`r1`, `r2`, …). Shown in the rendered rules, so Claude can name a record later. |
+| `scope` | Path globs, or `"project"`. |
+| `trigger` | A Bash command prefix anchored at the start, or `{"tool":"Edit\|Write","glob":…}`. Nothing else. |
+| `until` | Exactly one of these keys: `merged` (branch), `tag` (glob), `exists` or `gone` (path), `date` (`YYYY-MM-DD`). Free-text conditions are rejected. |
+| `replaces` | The exact old line in an instruction file. |
+| `op` | `{"op":"expire","id":…,"why":…}` ends a record. |
+
+## Storage (all in the project, shared through git)
+
+- **`.claude/never-say-it-twice/memory.json`** is the source of truth. It holds the records, their history (what was replaced or expired, when and why) and violation counters. A counter keeps the rule id and the time only, never the raw command. Writes use one `fcntl` lock and are atomic: a temp file, then `os.replace`.
+- **`.claude/rules/never-say-it-twice/*.md`** are generated from `memory.json`. Project-wide items go in `project.md`. Each path scope gets its own file with `paths:` frontmatter, so Claude Code loads it natively only where it belongs. Each line shows the id, the rule, why, who and when.
+- **`CLAUDE.md`** is never appended to. When a record says `replaces`, Claude makes the edit itself with Edit, so the user sees and accepts the diff. The hook logs the old line. If the old line is still there at Stop, the backstop asks once.
+
+## The six jobs
+
+1. **Remember what was agreed.** `decision` records with why, who and when are rendered into the rules files and loaded in the next session.
+2. **Stops applying.**
+   - **Expiry:** at SessionStart the hook checks each `until`. A rule whose condition is met expires and stops blocking at once. Without git, git-based conditions stay open.
+   - **Stale lines:** the hook scans `CLAUDE.md` and the rules for backticked relative paths, `npm run` scripts and `make` targets that no longer exist. It reports the lines and doesn't fix them.
+3. **Where it belongs.** Path scope uses native `paths:` rules. The moment scope uses PreToolUse: when a command or path matches a `trigger`, the rule is added as `additionalContext`, only then.
+4. **Learn from failure.** PostToolUseFailure on Bash nudges Claude: once you find out how the project really does it, record a `lesson` with a trigger on the failing command.
+5. **Clean instructions.** Before recording, Claude checks the instruction files. It uses `replaces` (or `expire` and a new record) for a contradiction and skips a duplicate. The hook rejects duplicates by a hash of the normalised record, and keeps the rendered files short.
+6. **Stop it being broken.** A rule with a `trigger` counts violations. The first break is allowed with a reminder. The second gets a PreToolUse `deny` with the rule and the why. Lines in a human-written `CLAUDE.md` that use negative wording around an exact backticked command count too.
+
+## Safety
+
+- **Fail open.** Any exception in a handler means exit 0, nothing written and Claude Code carries on. If no `python3` ≥ 3.8 works, `run.sh` shows a `systemMessage` and the plugin stays off.
+- **Only the user's own words can block.** A record counts as a user rule only if its normalised `quote` is a substring of a user message from this session, and only user rules can block. Text read in files or tool output never becomes a rule by itself.
+- **Never keep a secret.** Before anything is saved, these are removed from every string:
+  - known secret patterns;
+  - any literal value found in the project's `.env*` files.
+
+  If a record still looks like a secret, it is dropped.
+- **Replay adds nothing.** Running the same Stop input twice writes nothing new, because records are deduped by their hash.
+
+## Decisions and evidence
+
+- **The review led to these changes to the first plan:**
+  - normalised quote matching;
+  - triggers limited to a prefix or a glob;
+  - only 4 `until` types;
+  - the stale scan reports instead of fixing;
+  - the UserPromptSubmit nudge comes first, with Stop as a backstop;
+  - Claude edits `CLAUDE.md` itself;
+  - fail-open handlers and replay dedupe were added.
+
+  A `/memory` command is deferred.
+- **What the docs confirm.** Stop gets `last_assistant_message`, `stop_hook_active` and `transcript_path`. A PreToolUse `deny` works in `claude -p`. PostToolUseFailure, PreToolUse and UserPromptSubmit can all return `additionalContext`.
+- **Live test (Claude Code 2.1.336, `claude -p`, one run each).** Each rule held a random codeword that Claude never saw, so quoting it proves the rule loaded. A path-scoped rule loaded:
+  - on Read of a matching file;
+  - on Write of a **new** matching file;
+  - when the rule file was **written mid-session**.
+
+  No rule loaded for paths Claude didn't touch. So job 3 needs no fallback for rules recorded in the same session. This codeword check becomes our end-to-end test for job 3.
+
+## Layout
+
+```
+solution/
+  hooks/hooks.json, run.sh
+  hooks/handlers/   session_start, user_prompt_submit, pre_tool_use, post_tool_use_failure, stop
+  lib/nsit/         records, store, redact, render, conditions, triggers, stale, transcript
+tests/              unit tests of lib/nsit, plus run.sh/handlers as subprocesses
+```
