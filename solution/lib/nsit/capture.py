@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from nsit import records, redact, render, store, transcript
+from nsit import instructions, records, redact, render, store, transcript
 from nsit.cues import find_cue
 
 
@@ -48,12 +48,23 @@ def stop(data: dict[str, Any], project: Path, who: str, when: str) -> dict[str, 
         else:
             problems.append(f"{reason}: {redact.redact(p.line, literals)[:120]}")
 
+    # replaces: Claude edits the instruction file itself; the hook checks the old line is gone.
+    still_there = []
+    for rec in ready:
+        where = instructions.find_line(project, rec["replaces"]) if rec.get("replaces") else None
+        if where:
+            still_there.append(f"{where[0]}:{where[1]} still has the line that \"{rec['text']}\" "
+                               f"replaces: {rec['replaces']}")
+
     notes = []
     if ready:
         path = store.store_path(project)
 
         def change(memory: dict[str, Any]) -> list[str]:
             results = records.apply(memory, ready, when, who)
+            for rec, result in zip(ready, results):
+                if rec.get("replaces") and not instructions.find_line(project, rec["replaces"]):
+                    log_replaced(memory, rec, result, when)
             render.render(memory, project)
             return results
 
@@ -70,9 +81,16 @@ def stop(data: dict[str, Any], project: Path, who: str, when: str) -> dict[str, 
     if data.get("stop_hook_active"):
         return out or None
     reason = None
-    if problems:
-        reason = ("never-say-it-twice could not keep these nsit lines. Fix and resend only them, "
-                  "in a new nsit block:\n" + "\n".join(problems))
+    if problems or still_there:
+        parts = []
+        if problems:
+            parts.append("never-say-it-twice could not keep these nsit lines. Fix and resend only them, "
+                         "in a new nsit block:\n" + "\n".join(problems))
+        if still_there:
+            parts.append("never-say-it-twice: a kept line replaces an instruction that is still there:\n"
+                         + "\n".join(still_there) + "\nEdit that line yourself now with the Edit tool, "
+                         "so the user sees the change, or tell the user why it stays.")
+        reason = "\n\n".join(parts)
     elif not parsed:
         cue = find_cue(users[-1]) if users else None
         if cue:
@@ -83,3 +101,13 @@ def stop(data: dict[str, Any], project: Path, who: str, when: str) -> dict[str, 
         out["decision"] = "block"
         out["reason"] = reason
     return out or None
+
+
+def log_replaced(memory: dict[str, Any], rec: dict[str, Any], result: str, when: str) -> None:
+    """Keep the replaced instruction line in history, once: who, when, why and by what."""
+    line = instructions.clean(rec["replaces"])
+    if any(h.get("event") == "replaced" and h.get("line") == line for h in memory["history"]):
+        return
+    by = result.split(" ", 1)[1] if result.startswith("added ") else rec["text"]
+    memory["history"].append({"event": "replaced", "line": line, "by": by, "why": rec["why"],
+                              "who": rec.get("who"), "told_by": rec.get("told_by"), "when": when})

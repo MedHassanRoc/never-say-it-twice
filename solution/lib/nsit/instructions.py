@@ -62,3 +62,33 @@ def with_claude_md(records: list[dict[str, Any]], project: Path) -> list[dict[st
     """Kept records plus CLAUDE.md rules whose command no kept record already covers."""
     covered = {(r.get("trigger") or {}).get("prefix") for r in records}
     return records + [r for r in claude_md_rules(project) if r["trigger"]["prefix"] not in covered]
+
+
+def clean(line: str) -> str:
+    """A line without its list marker, whitespace collapsed: how lines are compared."""
+    return " ".join(_LIST_MARK.sub("", line).split())
+
+
+def instruction_lines(project: Path) -> list[tuple[str, int, str]]:
+    """(file, line number, cleaned text) for every non-empty, non-heading line of the
+    project's CLAUDE.md files."""
+    out = []
+    for name in FILES:
+        try:
+            lines = (project / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for number, raw in enumerate(lines, 1):
+            text = clean(raw)
+            if text and not text.startswith("#"):
+                out.append((name, number, text))
+    return out
+
+
+def find_line(project: Path, line: str) -> tuple[str, int] | None:
+    """Where a line still is in the CLAUDE.md files, or None if it's gone."""
+    wanted = clean(line)
+    for name, number, text in instruction_lines(project):
+        if text == wanted:
+            return name, number
+    return None

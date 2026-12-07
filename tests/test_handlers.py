@@ -346,3 +346,29 @@ def test_session_start_reports_stale_lines_without_changing_them(project):
     assert out["systemMessage"] == ("never-say-it-twice: 2 instruction line(s) may be stale: "
                                     "CLAUDE.md:3, CLAUDE.md:4")
     assert (project / "CLAUDE.md").read_text() == claude_md
+
+
+OLD_LINE = "- Run `npm install` before the tests"
+NEW_RULE = dict(DECISION, replaces=OLD_LINE)
+
+
+def test_replaced_line_still_there_blocks_once(project):
+    (project / "CLAUDE.md").write_text(f"# Project\n\n{OLD_LINE}\n")
+    out = stop(project, nsit(NEW_RULE), [USER])
+    assert out["decision"] == "block"
+    assert "CLAUDE.md:3 still has the line" in out["reason"] and "Edit tool" in out["reason"]
+    assert "added r1" in out["systemMessage"]
+    assert stop(project, nsit(NEW_RULE), [USER], active=True).get("decision") is None
+    assert not [h for h in memory(project)["history"] if h["event"] == "replaced"]
+
+
+def test_replaced_line_gone_is_logged_in_history(project):
+    (project / "CLAUDE.md").write_text("# Project\n\n- Run `pnpm install` before the tests\n")
+    out = stop(project, nsit(NEW_RULE), [USER])
+    assert "decision" not in out
+    (h,) = memory(project)["history"]
+    assert h["event"] == "replaced" and h["line"] == "Run `npm install` before the tests"
+    assert h["by"] == "r1" and h["who"] == "Ann Dev" and h["told_by"] == "Ann Dev"
+    assert h["why"] == "the lockfile is pnpm" and h["when"].endswith("Z")
+    stop(project, nsit(NEW_RULE), [USER])  # replay: logged once
+    assert len(memory(project)["history"]) == 1
