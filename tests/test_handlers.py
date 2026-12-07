@@ -274,3 +274,35 @@ def test_compound_command_is_denied_on_the_second_break(project):
     out = pre_tool(project, "Bash", {"command": "git pull; npm install && npm test"})["hookSpecificOutput"]
     assert out["permissionDecision"] == "deny"
     assert pre_tool(project, "Bash", {"command": 'git commit -m "no npm install"'}) is None
+
+
+def failed(project, command, error="Exit code 1\nsecret-ish output TOKEN=abc123"):
+    return hook(project, "post_tool_use_failure", {
+        "hook_event_name": "PostToolUseFailure", "tool_name": "Bash",
+        "tool_input": {"command": command}, "error": error})
+
+
+def test_failure_nudges_for_a_lesson_without_the_output(project):
+    out = failed(project, "pytest -x tests/")
+    ctx = out["hookSpecificOutput"]["additionalContext"]
+    assert out["hookSpecificOutput"]["hookEventName"] == "PostToolUseFailure"
+    assert '"trigger":{"tool":"Bash","prefix":"pytest"}' in ctx
+    assert "abc123" not in ctx and "secret-ish" not in ctx
+    assert not (project / ".claude").exists()  # nothing stored
+
+
+def test_failure_on_other_tools_or_interrupts_is_ignored(project):
+    assert hook(project, "post_tool_use_failure", {"tool_name": "Edit", "tool_input": {}, "error": "x"}) is None
+    assert hook(project, "post_tool_use_failure", {"tool_name": "Bash", "is_interrupt": True,
+                                                   "tool_input": {"command": "pytest"}}) is None
+
+
+def test_lesson_from_a_failure_comes_back_before_the_command_next_time(project):
+    assert failed(project, "pytest -x") is not None
+    lesson = {"kind": "lesson", "text": "Run tests with make test, not pytest",
+              "why": "pytest alone skips the DB fixtures", "trigger": {"tool": "Bash", "prefix": "pytest"}}
+    stop(project, "Fixed: use make test.\n\n" + nsit(lesson).split("\n\n", 1)[1], ["the tests fail, fix it"])
+    # a later session: a new hook process, only memory.json carries over
+    out = pre_tool(project, "Bash", {"command": "pytest tests/test_api.py"})["hookSpecificOutput"]
+    assert "Run tests with make test" in out["additionalContext"] and "permissionDecision" not in out
+    assert failed(project, "pytest -x") is None  # covered: no second nudge
