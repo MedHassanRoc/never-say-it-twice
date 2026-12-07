@@ -372,6 +372,21 @@ def test_replaced_line_gone_is_logged_in_history(project):
     assert h["why"] == "the lockfile is pnpm" and h["when"].endswith("Z")
     stop(project, nsit(NEW_RULE), [USER])  # replay: logged once
     assert len(memory(project)["history"]) == 1
+    # the rule lives in CLAUDE.md now: kept in memory.json, not rendered a second time
+    (rec,) = memory(project)["records"]
+    assert rec["in_instructions"] is True and rec["why"] == "the lockfile is pnpm"
+    assert not (project / RULES / "project.md").exists()
+
+
+def test_replacement_that_lands_after_the_block_is_not_rendered_either(project):
+    (project / "CLAUDE.md").write_text(f"# Project\n\n{OLD_LINE}\n")
+    stop(project, nsit(NEW_RULE), [USER])  # blocked: the old line is still there
+    assert "r1" in (project / RULES / "project.md").read_text()
+    (project / "CLAUDE.md").write_text("# Project\n\n- Use pnpm (the lockfile is pnpm)\n")
+    out = stop(project, nsit(NEW_RULE), [USER], active=True)
+    assert "duplicate of" in out["systemMessage"]
+    assert memory(project)["records"][0]["in_instructions"] is True
+    assert not (project / RULES / "project.md").exists()
 
 
 def test_near_duplicate_of_claude_md_is_not_kept(project):

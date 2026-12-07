@@ -21,7 +21,7 @@ MAX_LEN = 300
 # `told_by` is who told Claude (git user.name when the quote is verified), and
 # `source` says whether the quote was found in the user's messages.
 ADD_FIELDS = {"kind", "text", "why", "quote", "who", "scope", "trigger", "until", "replaces"}
-HOOK_FIELDS = {"when", "id", "told_by", "source"}
+HOOK_FIELDS = {"when", "id", "told_by", "source", "in_instructions"}
 
 NEAR = 0.8
 # Words too common to tell two rules apart. Negations stay: they carry the meaning.

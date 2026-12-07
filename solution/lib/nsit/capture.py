@@ -105,10 +105,16 @@ def stop(data: dict[str, Any], project: Path, who: str, when: str) -> dict[str, 
 
 
 def log_replaced(memory: dict[str, Any], rec: dict[str, Any], result: str, when: str) -> None:
-    """Keep the replaced instruction line in history, once: who, when, why and by what."""
+    """The replacement now lives in the instruction file: mark the kept record so it is not
+    rendered a second time (it keeps its why, history and trigger), and keep the replaced
+    line in history once, with who, when, why and by what."""
+    kept_id = result.split()[-1] if result.startswith(("added r", "duplicate of r")) else None
+    for kept in memory["records"]:
+        if kept["id"] == kept_id:
+            kept["in_instructions"] = True
     line = instructions.clean(rec["replaces"])
     if any(h.get("event") == "replaced" and h.get("line") == line for h in memory["history"]):
         return
-    by = result.split(" ", 1)[1] if result.startswith("added ") else rec["text"]
+    by = kept_id or rec["text"]
     memory["history"].append({"event": "replaced", "line": line, "by": by, "why": rec["why"],
                               "who": rec.get("who"), "told_by": rec.get("told_by"), "when": when})

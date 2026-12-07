@@ -47,6 +47,8 @@ def documents(memory: dict[str, Any]) -> dict[str, str]:
     groups: dict[str, list[dict[str, Any]]] = {}
     scopes: dict[str, list[str]] = {}
     for rec in memory.get("records", []):
+        if rec.get("in_instructions"):
+            continue  # its replacement line is in CLAUDE.md: rendering it too would duplicate it
         scope = rec.get("scope", "project")
         name = "project.md" if scope == "project" else scope_file(scope)
         groups.setdefault(name, []).append(rec)

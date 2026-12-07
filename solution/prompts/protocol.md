@@ -13,7 +13,8 @@ To record, end your reply with a fenced block tagged nsit, one JSON object per l
 - scope: ["path/glob/**"] if it only applies to some files; leave out for the whole project
 - trigger: {"tool":"Bash","prefix":"npm install"} or {"tool":"Edit|Write","glob":"src/legacy/**"}
 - until: one of {"merged":"branch"} {"tag":"v2.*"} {"exists":"path"} {"gone":"path"} {"date":"YYYY-MM-DD"}
-- replaces: the exact CLAUDE.md line it contradicts; change that line yourself with Edit first
+- replaces: the exact CLAUDE.md line it contradicts. Change that line yourself with Edit first,
+  with a short why on it ("- Run `make test` (npm test skips the DB fixtures)")
 To end or change a kept record rN: {"op":"expire","id":"r3","why":"..."}, then add the new one.
 
 Example:
