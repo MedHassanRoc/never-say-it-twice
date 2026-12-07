@@ -332,3 +332,17 @@ def test_session_start_keeps_merged_open_while_the_branch_is_not_merged(project)
     stop(project, nsit(dict(NPM_RULE, until={"merged": "redesign"})), [USER])
     assert session_start(project).get("systemMessage") is None
     assert [r["id"] for r in memory(project)["records"]] == ["r1"]
+
+
+def test_session_start_reports_stale_lines_without_changing_them(project):
+    (project / "src").mkdir()
+    claude_md = "# Project\n\n- Entry point: `src/main.py`\n- Build with `make build`\n"
+    (project / "CLAUDE.md").write_text(claude_md)
+    (project / "Makefile").write_text("test:\n\tpytest\n")
+    out = session_start(project)
+    ctx = out["hookSpecificOutput"]["additionalContext"]
+    assert "CLAUDE.md:3: `src/main.py` does not exist" in ctx
+    assert "CLAUDE.md:4: `make build`: no target 'build' in the Makefile" in ctx
+    assert out["systemMessage"] == ("never-say-it-twice: 2 instruction line(s) may be stale: "
+                                    "CLAUDE.md:3, CLAUDE.md:4")
+    assert (project / "CLAUDE.md").read_text() == claude_md

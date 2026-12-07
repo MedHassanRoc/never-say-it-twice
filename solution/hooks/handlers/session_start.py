@@ -7,9 +7,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
-from nsit import conditions, hook, records, render, store
+from nsit import conditions, hook, records, render, stale, store
 
 PROTOCOL = Path(__file__).resolve().parents[2] / "prompts" / "protocol.md"
+MAX_STALE = 10
 
 
 def expire_and_render(project):
@@ -46,6 +47,20 @@ def handle(data):
         text += f"\nnever-say-it-twice: {error}"
     if notes:
         text += "\n" + "\n".join(notes)
+    try:
+        found = stale.scan(project)
+    except Exception:  # noqa: BLE001 - a scan bug must not cost the protocol
+        found = []
+    if found:
+        shown = found[:MAX_STALE]
+        if len(found) > MAX_STALE:
+            shown.append(f"... and {len(found) - MAX_STALE} more")
+        text += ("\nnever-say-it-twice: these instruction lines may be stale (the code moved). "
+                 "Tell the user and propose a fix (for a kept record rN: replace or expire it); "
+                 "don't change them without asking.\n" + "\n".join("- " + f for f in shown))
+        where = ", ".join(f.split(": ", 1)[0] for f in found[:3]) + (", ..." if len(found) > 3 else "")
+        notes.append(f"never-say-it-twice: {len(found)} instruction line(s) may be stale: {where}")
+    if notes:
         out["systemMessage"] = "\n".join(notes)
     out.update(hook.context("SessionStart", text))
     return out
