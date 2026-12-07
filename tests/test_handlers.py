@@ -253,3 +253,13 @@ def test_expired_rule_stops_blocking_at_once(project):
     assert pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]["permissionDecision"] == "deny"
     stop(project, nsit({"op": "expire", "id": "r1", "why": "we moved back to npm"}), ["we moved back"])
     assert pre_tool(project, "Bash", {"command": "npm install"}) is None
+
+
+def test_claude_md_ban_is_allowed_once_then_denied(project):
+    (project / "CLAUDE.md").write_text("# Project\n\n- Never run `npm install`, use `pnpm install`.\n")
+    first = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
+    assert "permissionDecision" not in first and "Never run `npm install`" in first["additionalContext"]
+    second = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
+    assert second["permissionDecision"] == "deny"
+    assert "change that line" in second["permissionDecisionReason"]
+    assert pre_tool(project, "Bash", {"command": "pnpm install"}) is None

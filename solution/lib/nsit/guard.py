@@ -12,7 +12,7 @@ import datetime
 from pathlib import Path
 from typing import Any
 
-from nsit import store, triggers
+from nsit import instructions, store, triggers
 
 ENFORCED_KINDS = ("rule", "decision")
 
@@ -42,9 +42,11 @@ def decide(found: list[dict[str, Any]], violations: dict[str, list[str]], when: 
     if broken_before:
         lines = [f"{describe(r)} Already broken {len(violations[r['id']]) - 1} time(s)."
                  for r in broken_before]
+        ends = ("ask the user to change that line of their instruction file"
+                if all(r["id"].startswith("md-") for r in broken_before) else
+                'ask the user, then end it with an nsit line {"op":"expire","id":"...","why":"..."}')
         reason = ("Blocked by never-say-it-twice: this breaks a rule the user set.\n" + "\n".join(lines)
-                  + "\nDo it the way the rule says instead. If the rule no longer applies, ask the user, "
-                  'then end it with an nsit line {"op":"expire","id":"...","why":"..."}.')
+                  + f"\nDo it the way the rule says instead. If the rule no longer applies, {ends}.")
         return _output(permissionDecision="deny", permissionDecisionReason=reason)
     notes = [describe(r) + (" Next time this is blocked." if enforced(r) else "") for r in found]
     return _output(additionalContext="never-say-it-twice: this call touches a kept rule.\n" + "\n".join(notes))
@@ -58,7 +60,10 @@ def pre_tool_use(data: dict[str, Any], project: Path, today: datetime.date, when
     if error or not memory:
         return None
     tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
-    found = triggers.hits(memory, tool, tool_input, project, today)
+    def everything(m: dict[str, Any]) -> dict[str, Any]:
+        return {"records": instructions.with_claude_md(m.get("records", []), project)}
+
+    found = triggers.hits(everything(memory), tool, tool_input, project, today)
     if not found:
         return None
     if not any(enforced(r) for r in found):
@@ -66,7 +71,7 @@ def pre_tool_use(data: dict[str, Any], project: Path, today: datetime.date, when
 
     def change(fresh: dict[str, Any]) -> dict[str, Any]:
         # Read the counts again under the lock: parallel tool calls may run at once.
-        again = triggers.hits(fresh, tool, tool_input, project, today)
+        again = triggers.hits(everything(fresh), tool, tool_input, project, today)
         return decide(again, fresh.setdefault("violations", {}), when)
 
     out, error = store.update(path, change)
