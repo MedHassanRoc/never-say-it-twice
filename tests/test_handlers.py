@@ -306,3 +306,29 @@ def test_lesson_from_a_failure_comes_back_before_the_command_next_time(project):
     out = pre_tool(project, "Bash", {"command": "pytest tests/test_api.py"})["hookSpecificOutput"]
     assert "Run tests with make test" in out["additionalContext"] and "permissionDecision" not in out
     assert failed(project, "pytest -x") is None  # covered: no second nudge
+
+
+def session_start(project):
+    return hook(project, "session_start", {"hook_event_name": "SessionStart", "source": "startup"})
+
+
+def test_session_start_expires_records_whose_until_is_met(project):
+    stop(project, nsit(dict(NPM_RULE, until={"exists": "pnpm-lock.yaml"}),
+                       {"kind": "rule", "text": "Keep it", "why": "y"}), [USER])
+    assert session_start(project).get("systemMessage") is None  # nothing met yet
+    (project / "pnpm-lock.yaml").write_text("")
+    out = session_start(project)
+    assert out["systemMessage"] == ("never-say-it-twice expired r1: Use pnpm, not npm "
+                                    "(condition met: exists pnpm-lock.yaml)")
+    assert "expired r1" in out["hookSpecificOutput"]["additionalContext"]
+    m = memory(project)
+    assert [r["id"] for r in m["records"]] == ["r2"]
+    assert m["history"][0]["why"] == "condition met: exists pnpm-lock.yaml"
+    assert "r1" not in (project / RULES / "project.md").read_text()
+    assert session_start(project).get("systemMessage") is None  # replay: nothing more
+
+
+def test_session_start_keeps_merged_open_while_the_branch_is_not_merged(project):
+    stop(project, nsit(dict(NPM_RULE, until={"merged": "redesign"})), [USER])
+    assert session_start(project).get("systemMessage") is None
+    assert [r["id"] for r in memory(project)["records"]] == ["r1"]

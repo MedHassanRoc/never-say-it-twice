@@ -14,27 +14,17 @@ import re
 from pathlib import Path
 from typing import Any
 
+from nsit import conditions
+
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 # Words in front of the real command that don't change what it is.
 _NOISE = re.compile(r"^(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|sudo|command|exec|time)\s+)+")
 
 
 def until_met(until: dict[str, str] | None, project: Path, today: datetime.date) -> bool:
-    """True if the record's end condition is met. Only the cheap ones are checked here
-    (date, exists, gone); merged and tag are git checks, left to SessionStart."""
-    if not until:
-        return False
-    (key, arg), = until.items()
-    if key == "date":
-        try:
-            return today > datetime.datetime.strptime(arg, "%Y-%m-%d").date()
-        except ValueError:
-            return False
-    if key == "exists":
-        return (project / arg).exists()
-    if key == "gone":
-        return not (project / arg).exists()
-    return False
+    """True if the record's end condition is met. Only the cheap checks run here
+    (date, exists, gone); merged and tag need git and are checked at SessionStart."""
+    return conditions.met(until, project, today, git=False) is not None
 
 
 def split_command(command: str) -> list[str]:

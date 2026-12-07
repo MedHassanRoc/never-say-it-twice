@@ -50,7 +50,7 @@
 
 1. **Remember what was agreed.** `decision` records with why, who and when are rendered into the rules files and loaded in the next session.
 2. **Stops applying.**
-   - **Expiry:** at SessionStart the hook checks each `until`. A rule whose condition is met expires and stops blocking at once. Without git, git-based conditions stay open.
+   - **Expiry:** at SessionStart the hook checks each `until` and expires the record with why `condition met: ...`, then re-renders. PreToolUse checks `date`, `exists` and `gone` on every call, so those stop blocking at once. `merged` means the branch tip is in the default branch (origin's, else `main`, else `master`) and that branch has moved past it, or a merge commit on it names the branch (so a branch deleted after its merge still counts). Squash merges that don't name the branch are not detected. Without git, `merged` and `tag` stay open.
    - **Stale lines:** the hook scans `CLAUDE.md` and the rules for backticked relative paths, `npm run` scripts and `make` targets that no longer exist. It reports the lines and doesn't fix them.
 3. **Where it belongs.** Path scope uses native `paths:` rules. The moment scope uses PreToolUse: when a command or path matches a `trigger`, the rule is added as `additionalContext`, only then.
 4. **Learn from failure.** PostToolUseFailure on Bash nudges Claude: once you find out how the project really does it, record a `lesson` with a trigger on the failing command.
