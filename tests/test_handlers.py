@@ -222,10 +222,13 @@ def test_user_rule_is_allowed_once_then_denied(project):
     stop(project, nsit(NPM_RULE), [USER])
     first = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
     assert "permissionDecision" not in first
-    second = pre_tool(project, "Bash", {"command": "npm install left-pad"})["hookSpecificOutput"]
+    second_full = pre_tool(project, "Bash", {"command": "npm install left-pad"})
+    second = second_full["hookSpecificOutput"]
     assert second["permissionDecision"] == "deny"
     reason = second["permissionDecisionReason"]
-    assert "Use pnpm, not npm" in reason and "the lockfile is pnpm" in reason and "expire" in reason
+    assert "Use pnpm, not npm" in reason and "the lockfile is pnpm" in reason
+    assert '{"op":"expire","id":"r1","why":"..."}' in reason and '"id":"..."' not in reason
+    assert second_full["systemMessage"].startswith("never-say-it-twice blocked this call: it breaks r1 again")
     third = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
     assert third["permissionDecision"] == "deny" and "Already broken 2 time(s)" in third["permissionDecisionReason"]
     log = memory(project)["violations"]
@@ -261,7 +264,7 @@ def test_claude_md_ban_is_allowed_once_then_denied(project):
     assert "permissionDecision" not in first and "Never run `npm install`" in first["additionalContext"]
     second = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
     assert second["permissionDecision"] == "deny"
-    assert "change that line" in second["permissionDecisionReason"]
+    assert "change that line of CLAUDE.md" in second["permissionDecisionReason"]
     assert pre_tool(project, "Bash", {"command": "pnpm install"}) is None
 
 

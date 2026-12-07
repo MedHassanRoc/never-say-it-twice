@@ -42,12 +42,22 @@ def decide(found: list[dict[str, Any]], violations: dict[str, list[str]], when: 
     if broken_before:
         lines = [f"{describe(r)} Already broken {len(violations[r['id']]) - 1} time(s)."
                  for r in broken_before]
-        ends = ("ask the user to change that line of their instruction file"
-                if all(r["id"].startswith("md-") for r in broken_before) else
-                'ask the user, then end it with an nsit line {"op":"expire","id":"...","why":"..."}')
+        ends = []
+        for r in broken_before:
+            if r["id"].startswith("md-"):
+                ends.append(f"for {r['id']}, ask the user to change that line of {r['who']}")
+            else:
+                ends.append(f'for {r["id"]}, ask the user, then end it with an nsit line '
+                            f'{{"op":"expire","id":"{r["id"]}","why":"..."}}')
         reason = ("Blocked by never-say-it-twice: this breaks a rule the user set.\n" + "\n".join(lines)
-                  + f"\nDo it the way the rule says instead. If the rule no longer applies, {ends}.")
-        return _output(permissionDecision="deny", permissionDecisionReason=reason)
+                  + "\nDo it the way the rule says instead. If the rule no longer applies: "
+                  + "; ".join(ends) + ".")
+        ids = ", ".join(r["id"] for r in broken_before)
+        out = _output(permissionDecision="deny", permissionDecisionReason=reason)
+        # Claude Code labels any PreToolUse block "hook error"; this line tells the user why.
+        out["systemMessage"] = (f"never-say-it-twice blocked this call: it breaks {ids} again "
+                                f"({broken_before[0]['text']})")
+        return out
     notes = [describe(r) + (" Next time this is blocked." if enforced(r) else "") for r in found]
     return _output(additionalContext="never-say-it-twice: this call touches a kept rule.\n" + "\n".join(notes))
 
