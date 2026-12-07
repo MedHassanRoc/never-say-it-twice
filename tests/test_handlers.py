@@ -263,3 +263,11 @@ def test_claude_md_ban_is_allowed_once_then_denied(project):
     assert second["permissionDecision"] == "deny"
     assert "change that line" in second["permissionDecisionReason"]
     assert pre_tool(project, "Bash", {"command": "pnpm install"}) is None
+
+
+def test_compound_command_is_denied_on_the_second_break(project):
+    stop(project, nsit(NPM_RULE), [USER])
+    assert "permissionDecision" not in pre_tool(project, "Bash", {"command": "cd web && npm install"})["hookSpecificOutput"]
+    out = pre_tool(project, "Bash", {"command": "git pull; npm install && npm test"})["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert pre_tool(project, "Bash", {"command": 'git commit -m "no npm install"'}) is None

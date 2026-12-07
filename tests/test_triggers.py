@@ -96,3 +96,30 @@ def test_hits_skips_records_whose_until_is_met(tmp_path):
                           rec(LEGACY, id="r3")]}
     found = hits(memory, "Bash", {"command": "npm install"}, tmp_path, TODAY)
     assert [r["id"] for r in found] == ["r1"]
+
+
+@pytest.mark.parametrize("command, parts", [
+    ("cd web && npm install", ["cd web", "npm install"]),
+    ("make lint || npm install; echo ok", ["make lint", "npm install", "echo ok"]),
+    ("cat x | npm install", ["cat x", "npm install"]),
+    ("sleep 1 & npm install", ["sleep 1", "npm install"]),
+    ("(cd web && FOO=1 npm install)", ["cd web", "npm install"]),
+    ("echo one\nnpm install", ["echo one", "npm install"]),
+    ('echo "a && npm install"', ['echo "a && npm install"']),
+    ("echo 'x; npm install'", ["echo 'x; npm install'"]),
+    ('echo "say \\"hi\\" && npm install"', ['echo "say \\"hi\\" && npm install"']),
+    (r"echo a\;b", [r"echo a\;b"]),
+])
+def test_command_parts_split_compound_commands(command, parts):
+    assert command_parts(command) == parts
+
+
+@pytest.mark.parametrize("command, hit", [
+    ("cd web && npm install", True),
+    ("pnpm test || npm install lodash", True),
+    ("echo done; sudo npm install", True),
+    ('git commit -m "never npm install again"', False),
+    ("echo 'npm install'", False),
+])
+def test_compound_commands_match_any_part(tmp_path, command, hit):
+    assert matches(rec(NPM), "Bash", {"command": command}, tmp_path) is hit

@@ -55,7 +55,7 @@
 3. **Where it belongs.** Path scope uses native `paths:` rules. The moment scope uses PreToolUse: when a command or path matches a `trigger`, the rule is added as `additionalContext`, only then.
 4. **Learn from failure.** PostToolUseFailure on Bash nudges Claude: once you find out how the project really does it, record a `lesson` with a trigger on the failing command.
 5. **Clean instructions.** Before recording, Claude checks the instruction files. It uses `replaces` (or `expire` and a new record) for a contradiction and skips a duplicate. The hook rejects duplicates by a hash of the normalised record, and keeps the rendered files short.
-6. **Stop it being broken.** A rule with a `trigger` counts violations. The first break is allowed with a reminder. The second gets a PreToolUse `deny` with the rule and the why. Lines in a human-written `CLAUDE.md` that use negative wording around an exact backticked command count too.
+6. **Stop it being broken.** A rule with a `trigger` counts violations: rules and decisions with `source: user` only; lessons and Claude's own records are context only. The first break is allowed with a reminder. Every later one gets a PreToolUse `deny` with the rule, the why and how to end it. The log keeps id and time only. Each part of a compound command (`&&`, `||`, `;`, `|`, `&`, outside quotes) is checked. Lines in `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` with never / don't / do not before a backticked command count too (id `md-xxxxxx`).
 
 ## Safety
 

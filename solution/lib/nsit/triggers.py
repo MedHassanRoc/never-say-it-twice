@@ -37,10 +37,49 @@ def until_met(until: dict[str, str] | None, project: Path, today: datetime.date)
     return False
 
 
+def split_command(command: str) -> list[str]:
+    """Split on && || ; | & and newlines outside quotes. Text in quotes stays whole,
+    so `echo "a && npm install"` is one part."""
+    parts, current, quote, i = [], [], None, 0
+    text = command or ""
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\" and quote == '"' and i + 1 < len(text):
+                current.append(text[i:i + 2])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            current.append(c)
+        elif c == "\\" and i + 1 < len(text):
+            current.append(text[i:i + 2])
+            i += 1
+        elif c in "'\"":
+            quote = c
+            current.append(c)
+        elif c in ";|&\n":
+            parts.append("".join(current))
+            current = []
+            if text[i:i + 2] in ("&&", "||"):
+                i += 1
+        else:
+            current.append(c)
+        i += 1
+    parts.append("".join(current))
+    return parts
+
+
 def command_parts(command: str) -> list[str]:
-    """The command, whitespace collapsed, without leading VAR=x / sudo / command / exec / time."""
-    part = " ".join((command or "").split())
-    return [_NOISE.sub("", part)] if part else []
+    """Each simple command, whitespace collapsed, without ( { ) } around it and without
+    leading VAR=x / sudo / command / exec / time."""
+    out = []
+    for part in split_command(command):
+        part = " ".join(part.split()).lstrip("({ ").rstrip(")} ")
+        part = _NOISE.sub("", part)
+        if part:
+            out.append(part)
+    return out
 
 
 def prefix_matches(part: str, prefix: str) -> bool:
