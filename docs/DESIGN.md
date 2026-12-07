@@ -42,9 +42,9 @@
 
 ## Storage (all in the project, shared through git)
 
-- **`.claude/never-say-it-twice/memory.json`** is the source of truth. It holds the records, their history (what was replaced or expired, when and why) and violation counters. A counter keeps the rule id and the time only, never the raw command. Writes use one `fcntl` lock and are atomic: a temp file, then `os.replace`.
+- **`.claude/never-say-it-twice/memory.json`** is the source of truth. It holds the records, their history (what was replaced or expired, when and why) and violation counters. A counter keeps the rule id and the time only, never the raw command. Writes use one `fcntl` lock and are atomic: a temp file, then `os.replace`. The folder's own `.gitignore` keeps the lock and temp files out of git.
 - **`.claude/rules/never-say-it-twice/*.md`** are generated from `memory.json`. Project-wide items go in `project.md`. Each path scope gets its own file with `paths:` frontmatter, so Claude Code loads it natively only where it belongs. Each line shows the id, kind, rule, why, who (and told by, if different), date, source and, if any, when it ends.
-- **`CLAUDE.md`** is never appended to. When a record says `replaces`, Claude makes the edit itself with Edit, so the user sees and accepts the diff. At Stop the hook looks for the old line (list marker and spacing ignored). If it is gone, the hook logs it in history once, with by, who, told_by, when and why. If it is still there, Stop blocks once and asks Claude to edit it or say why it stays.
+- **`CLAUDE.md`** is never appended to. When a record says `replaces`, Claude makes the edit itself with Edit, so the user sees and accepts the diff. At Stop the hook looks for the old line (list marker and spacing ignored). If it is gone, the hook logs it in history once, with by, who, told_by, when and why. It also marks the record `in_instructions`: the record stays in `memory.json` (why, history, trigger) but is not rendered, because its rule now lives in `CLAUDE.md`. If it is still there, Stop blocks once and asks Claude to edit it or say why it stays.
 
 ## The six jobs
 

@@ -50,8 +50,8 @@ Everything is inside the project, so a team shares it through git:
 | Path | What |
 |---|---|
 | `.claude/never-say-it-twice/memory.json` | The source of truth: records, history (expired and replaced, with who, when and why) and the violation log (record id and time only). |
-| `.claude/never-say-it-twice/memory.json.lock` | Lock file for concurrent hooks. Add it to `.gitignore`. |
-| `.claude/rules/never-say-it-twice/project.md`, `scope-*.md` | Generated from `memory.json`, one line per record. Don't edit them: they are rewritten, and a file with no records left is removed. |
+| `.claude/never-say-it-twice/.gitignore` | Written once by the plugin. It keeps the lock file (`memory.json.lock`, for hooks that run at the same time) and temp files out of git. |
+| `.claude/rules/never-say-it-twice/project.md`, `scope-*.md` | Generated from `memory.json`, one line per record. Don't edit them: they are rewritten, and a file with no records left is removed. A record whose replacement line is now in `CLAUDE.md` is not rendered, so it isn't there twice. |
 | `CLAUDE.md` | Never written by the plugin. Claude edits a line itself with Edit when a record replaces it, so you see the change. |
 
 Nothing is written outside the project. To forget everything, delete `.claude/never-say-it-twice/` and `.claude/rules/never-say-it-twice/`.

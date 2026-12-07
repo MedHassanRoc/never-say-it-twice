@@ -66,10 +66,20 @@ def write_text_atomic(path: Path, text: str) -> None:
         raise
 
 
+GITIGNORE = "# Written by never-say-it-twice: local files, not shared.\nmemory.json.lock\n*.tmp\n"
+
+
 @contextlib.contextmanager
 def locked(path: Path) -> Iterator[None]:
-    """Hold an exclusive lock on memory.json.lock while the block runs."""
+    """Hold an exclusive lock on memory.json.lock while the block runs.
+
+    The folder gets a .gitignore for the lock and temp files, so users don't have to.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
+    ignore = path.parent / ".gitignore"
+    if not ignore.exists():
+        with contextlib.suppress(OSError):
+            ignore.write_text(GITIGNORE, encoding="utf-8")
     with open(str(path) + ".lock", "a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         try:

@@ -389,6 +389,15 @@ def test_replacement_that_lands_after_the_block_is_not_rendered_either(project):
     assert not (project / RULES / "project.md").exists()
 
 
+def test_store_folder_ignores_its_lock_and_temp_files(project):
+    stop(project, nsit(DECISION), [USER])
+    ignore = (project / MEMORY).parent / ".gitignore"
+    assert "memory.json.lock" in ignore.read_text() and "*.tmp" in ignore.read_text()
+    subprocess.run(["git", "-C", str(project), "add", "-A"], check=True)
+    tracked = subprocess.run(["git", "-C", str(project), "ls-files"], check=True, capture_output=True, text=True).stdout
+    assert ".claude/never-say-it-twice/memory.json\n" in tracked and "memory.json.lock" not in tracked
+
+
 def test_near_duplicate_of_claude_md_is_not_kept(project):
     (project / "CLAUDE.md").write_text("# Project\n\n- We use pnpm, not npm.\n")
     out = stop(project, nsit(dict(DECISION, text="We use pnpm not npm")), [USER])
