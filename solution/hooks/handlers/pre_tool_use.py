@@ -10,7 +10,7 @@ from nsit import guard, hook
 
 
 def handle(data):
-    return guard.pre_tool_use(data, hook.project_dir(data), datetime.date.today())
+    return guard.pre_tool_use(data, hook.project_dir(data), datetime.date.today(), hook.now())
 
 
 if __name__ == "__main__":

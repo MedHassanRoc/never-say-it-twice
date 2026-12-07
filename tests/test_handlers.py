@@ -191,6 +191,7 @@ def test_pre_tool_use_adds_the_rule_only_when_the_trigger_matches(project):
     ctx = out["hookSpecificOutput"]["additionalContext"]
     assert "r1" in ctx and "Use pnpm, not npm" in ctx and "the lockfile is pnpm" in ctx
     assert "permissionDecision" not in out["hookSpecificOutput"]
+    assert "Next time this is blocked" in ctx
     assert pre_tool(project, "Bash", {"command": "pnpm install"}) is None
     assert pre_tool(project, "Read", {"file_path": "package.json"}) is None
 
@@ -215,3 +216,40 @@ def test_pre_tool_use_skips_expired_records(project):
 def test_pre_tool_use_without_memory_and_with_bad_input(project):
     assert pre_tool(project, "Bash", {"command": "npm install"}) is None
     assert hook(project, "pre_tool_use", None, raw="not json") is None
+
+
+def test_user_rule_is_allowed_once_then_denied(project):
+    stop(project, nsit(NPM_RULE), [USER])
+    first = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
+    assert "permissionDecision" not in first
+    second = pre_tool(project, "Bash", {"command": "npm install left-pad"})["hookSpecificOutput"]
+    assert second["permissionDecision"] == "deny"
+    reason = second["permissionDecisionReason"]
+    assert "Use pnpm, not npm" in reason and "the lockfile is pnpm" in reason and "expire" in reason
+    third = pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]
+    assert third["permissionDecision"] == "deny" and "Already broken 2 time(s)" in third["permissionDecisionReason"]
+    log = memory(project)["violations"]
+    assert list(log) == ["r1"] and len(log["r1"]) == 3
+    assert all(set(t) <= set("0123456789-T:Z") for t in log["r1"])  # times only, no command
+    assert "left-pad" not in (project / MEMORY).read_text()
+
+
+def test_lessons_and_claude_records_never_deny(project):
+    lesson = {"kind": "lesson", "text": "Run tests with make test", "why": "fixtures",
+              "trigger": {"tool": "Bash", "prefix": "pytest"}}
+    unverified = dict(NPM_RULE, quote="words never said")
+    stop(project, nsit(lesson, unverified), ["fix the build"])
+    for _ in range(3):
+        for command in ("pytest -x", "npm install"):
+            out = pre_tool(project, "Bash", {"command": command})["hookSpecificOutput"]
+            assert "permissionDecision" not in out and "additionalContext" in out
+            assert "Next time this is blocked" not in out["additionalContext"]
+    assert memory(project)["violations"] == {}
+
+
+def test_expired_rule_stops_blocking_at_once(project):
+    stop(project, nsit(NPM_RULE), [USER])
+    pre_tool(project, "Bash", {"command": "npm install"})
+    assert pre_tool(project, "Bash", {"command": "npm install"})["hookSpecificOutput"]["permissionDecision"] == "deny"
+    stop(project, nsit({"op": "expire", "id": "r1", "why": "we moved back to npm"}), ["we moved back"])
+    assert pre_tool(project, "Bash", {"command": "npm install"}) is None
