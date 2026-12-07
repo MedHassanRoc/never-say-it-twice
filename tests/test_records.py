@@ -118,3 +118,43 @@ def test_scope_defaults_to_project_and_until_keys_are_accepted():
                      ("gone", "legacy/"), ("date", "2026-12-31")]:
         record, reason = validate({"kind": "rule", "text": "x", "why": "y", "until": {key: arg}})
         assert reason is None and record["until"] == {key: arg} and record["scope"] == "project"
+
+
+def test_overlap():
+    from nsit.records import overlap
+    assert overlap("Use pnpm, not npm", "use PNPM -- not npm!") == 1.0
+    assert overlap("Use pnpm, not npm", "Use pnpm not npm for installs") == 0.8
+    assert overlap("Use pnpm, not npm", "Use npm, not pnpm") == 1.0  # same words: order isn't seen
+    assert overlap("Deploy on Fridays", "Never deploy on Fridays") < 0.8
+    assert overlap("", "x") == 0.0
+
+
+def add(memory, **fields):
+    rec, reason = validate(dict({"kind": "rule", "why": "y"}, **fields))
+    assert reason is None
+    return apply(memory, [rec], "t", lines=[("CLAUDE.md line 4", "Run make test before every push")])
+
+
+def test_near_duplicate_of_a_kept_record_is_skipped():
+    memory = new_memory()
+    assert add(memory, text="Use pnpm, not npm") == ["added r1"]
+    assert add(memory, text="Use pnpm not npm for installs") == ["duplicate of r1"]
+    assert add(memory, text="Never deploy on Fridays") == ["added r2"]
+    assert len(memory["records"]) == 2
+
+
+def test_near_duplicate_with_its_own_trigger_is_kept():
+    memory = new_memory()
+    add(memory, text="Use pnpm, not npm")
+    out = add(memory, text="Use pnpm, not npm!", trigger={"tool": "Bash", "prefix": "npm install"})
+    assert out == ["added r2"]
+
+
+def test_near_duplicate_of_a_claude_md_line():
+    memory = new_memory()
+    assert add(memory, text="Run `make test` before every push.") == ["duplicate of CLAUDE.md line 4"]
+    assert add(memory, text="Run make test before each push") == ["added r1"]  # overlap 5/7 < 0.8
+    assert add(memory, text="Run `make test` before every push", scope=["web/**"]) == ["added r2"]
+    replacing = add(memory, text="Run make test before every push!",
+                    replaces="- Run make test before every push")
+    assert replacing == ["added r3"]  # the line it replaces doesn't count

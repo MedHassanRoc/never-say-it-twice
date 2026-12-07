@@ -23,6 +23,12 @@ MAX_LEN = 300
 ADD_FIELDS = {"kind", "text", "why", "quote", "who", "scope", "trigger", "until", "replaces"}
 HOOK_FIELDS = {"when", "id", "told_by", "source"}
 
+NEAR = 0.8
+# Words too common to tell two rules apart. Negations stay: they carry the meaning.
+_STOP = {"a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "is", "are", "be", "it",
+         "this", "that", "with", "at", "by", "we", "our", "you", "your", "always", "please"}
+_WORD = re.compile(r"[\W_]+")
+
 _BLOCK = re.compile(r"^```nsit[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
 _ID = re.compile(r"^r[1-9][0-9]*$")
 
@@ -186,18 +192,54 @@ def record_hash(record: dict[str, Any]) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
+def tokens(text: str) -> set[str]:
+    """Normalized words of a text, without the most common ones."""
+    return set(_WORD.sub(" ", (text or "").casefold()).split()) - _STOP
+
+
+def overlap(a: str, b: str) -> float:
+    """Token overlap of two texts: shared words / all words (Jaccard), 0 to 1."""
+    ta, tb = tokens(a), tokens(b)
+    return len(ta & tb) / len(ta | tb) if ta and tb else 0.0
+
+
+def near_duplicate(rec: dict[str, Any], memory: dict[str, Any],
+                   lines: list[tuple[str, str]] = ()) -> str | None:
+    """What an add would duplicate, with overlap >= NEAR: "r3" or "CLAUDE.md line 4", else None.
+
+    A record is only a near duplicate of a kept one with the same scope, and only if it
+    adds no trigger or until of its own; of an instruction line if it has no trigger, until or scope (a plain line
+    can't carry those). The line it replaces doesn't count.
+    """
+    for other in memory["records"]:
+        if (rec.get("scope", "project") == other.get("scope", "project")
+                and rec.get("trigger") in (None, other.get("trigger"))
+                and rec.get("until") in (None, other.get("until"))
+                and overlap(rec["text"], other["text"]) >= NEAR):
+            return other["id"]
+    if rec.get("trigger") or rec.get("until") or rec.get("scope", "project") != "project":
+        return None
+    replaced = " ".join((rec.get("replaces") or "").lstrip("-*+ ").split())
+    for label, text in lines:
+        if text != replaced and overlap(rec["text"], text) >= NEAR:
+            return label
+    return None
+
+
 def new_memory() -> dict[str, Any]:
     """An empty memory.json document."""
     return {"version": 1, "next_id": 1, "records": [], "history": [], "violations": {}}
 
 
 def apply(memory: dict[str, Any], records: list[dict[str, Any]], when: str,
-          who: str = "user") -> list[str]:
+          who: str = "user", lines: list[tuple[str, str]] = ()) -> list[str]:
     """Apply valid records to memory in place. Returns one line per record saying what happened.
 
     Adds get an id and `when`; `told_by` defaults to `who` (the hook's caller), and
     `who` to `told_by`. A record whose hash is already active is skipped, so
-    replaying the same block changes nothing. Expire moves a record to history.
+    replaying the same block changes nothing, and so is a near duplicate of a kept
+    record or of one of `lines` ((label, text) from the instruction files).
+    Expire moves a record to history.
     """
     results = []
     for rec in records:
@@ -207,6 +249,10 @@ def apply(memory: dict[str, Any], records: list[dict[str, Any]], when: str,
         same = next((r for r in memory["records"] if r["hash"] == rec["hash"]), None)
         if same:
             results.append(f"duplicate of {same['id']}")
+            continue
+        near = near_duplicate(rec, memory, lines)
+        if near:
+            results.append(f"duplicate of {near}")
             continue
         stored = {k: v for k, v in rec.items() if k not in ("when", "id")}
         stored["id"] = f"r{memory['next_id']}"

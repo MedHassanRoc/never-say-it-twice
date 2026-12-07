@@ -61,7 +61,8 @@ def stop(data: dict[str, Any], project: Path, who: str, when: str) -> dict[str, 
         path = store.store_path(project)
 
         def change(memory: dict[str, Any]) -> list[str]:
-            results = records.apply(memory, ready, when, who)
+            lines = [(f"{name} line {n}", text) for name, n, text in instructions.instruction_lines(project)]
+            results = records.apply(memory, ready, when, who, lines)
             for rec, result in zip(ready, results):
                 if rec.get("replaces") and not instructions.find_line(project, rec["replaces"]):
                     log_replaced(memory, rec, result, when)
