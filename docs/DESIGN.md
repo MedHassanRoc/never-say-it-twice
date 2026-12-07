@@ -43,8 +43,8 @@
 ## Storage (all in the project, shared through git)
 
 - **`.claude/never-say-it-twice/memory.json`** is the source of truth. It holds the records, their history (what was replaced or expired, when and why) and violation counters. A counter keeps the rule id and the time only, never the raw command. Writes use one `fcntl` lock and are atomic: a temp file, then `os.replace`.
-- **`.claude/rules/never-say-it-twice/*.md`** are generated from `memory.json`. Project-wide items go in `project.md`. Each path scope gets its own file with `paths:` frontmatter, so Claude Code loads it natively only where it belongs. Each line shows the id, the rule, why, who and when.
-- **`CLAUDE.md`** is never appended to. When a record says `replaces`, Claude makes the edit itself with Edit, so the user sees and accepts the diff. The hook logs the old line. If the old line is still there at Stop, the backstop asks once.
+- **`.claude/rules/never-say-it-twice/*.md`** are generated from `memory.json`. Project-wide items go in `project.md`. Each path scope gets its own file with `paths:` frontmatter, so Claude Code loads it natively only where it belongs. Each line shows the id, kind, rule, why, who (and told by, if different), date, source and, if any, when it ends.
+- **`CLAUDE.md`** is never appended to. When a record says `replaces`, Claude makes the edit itself with Edit, so the user sees and accepts the diff. At Stop the hook looks for the old line (list marker and spacing ignored). If it is gone, the hook logs it in history once, with by, who, told_by, when and why. If it is still there, Stop blocks once and asks Claude to edit it or say why it stays.
 
 ## The six jobs
 
@@ -53,9 +53,9 @@
    - **Expiry:** at SessionStart the hook checks each `until` and expires the record with why `condition met: ...`, then re-renders. PreToolUse checks `date`, `exists` and `gone` on every call, so those stop blocking at once. `merged` means the branch tip is in the default branch (origin's, else `main`, else `master`) and that branch has moved past it, or a merge commit on it names the branch (so a branch deleted after its merge still counts). Squash merges that don't name the branch are not detected. Without git, `merged` and `tag` stay open.
    - **Stale lines:** at SessionStart the hook scans `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and the rendered rules for backticked spans that no longer resolve. That covers relative paths whose parent folder exists, `npm`/`pnpm`/`yarn`/`bun run` scripts missing from `package.json`, and `make` targets missing from the Makefile (skipped if it uses `include`). It reports the lines to Claude, at most 10, and tells the user how many. It doesn't fix them.
 3. **Where it belongs.** Path scope uses native `paths:` rules. The moment scope uses PreToolUse: when a command or path matches a `trigger`, the rule is added as `additionalContext`, only then.
-4. **Learn from failure.** PostToolUseFailure on Bash nudges Claude: once you find out how the project really does it, record a `lesson` with a trigger on the failing command.
-5. **Clean instructions.** Before recording, Claude checks the instruction files. It uses `replaces` (or `expire` and a new record) for a contradiction and skips a duplicate. The hook rejects duplicates by a hash of the normalised record, and keeps the rendered files short.
-6. **Stop it being broken.** A rule with a `trigger` counts violations: rules and decisions with `source: user` only; lessons and Claude's own records are context only. The first break is allowed with a reminder. Every later one gets a PreToolUse `deny` with the rule, the why and how to end it. The log keeps id and time only. Each part of a compound command (`&&`, `||`, `;`, `|`, `&`, outside quotes) is checked. Lines in `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` with never / don't / do not before a backticked command count too (id `md-xxxxxx`).
+4. **Learn from failure.** PostToolUseFailure on Bash nudges Claude: once you find out how the project really does it, record a `lesson` with a trigger on the failing command's prefix (tool + subcommand). It stores nothing and never reads the error output. PreToolUse then shows the lesson before that command in later sessions.
+5. **Clean instructions.** The protocol tells Claude to read `CLAUDE.md` and the rendered rules before recording. It should keep nothing that is already there, use `replaces` (editing the line itself) for a contradicted instruction line, and use `expire` then a new record for a kept one. The hook skips exact duplicates (hash of the normalised record) and near duplicates: Jaccard token overlap ≥ 0.8, common words left out and negations kept. Those are compared with active records of the same scope and with `CLAUDE.md` lines. It reports `duplicate of rX` or `duplicate of CLAUDE.md line N`. A record that adds its own trigger or until is kept. Rendered files hold one line per record.
+6. **Stop it being broken.** A rule with a `trigger` counts violations: rules and decisions with `source: user` only; lessons and Claude's own records are context only. The first break is allowed with a reminder. Every later one gets a PreToolUse `deny` with the rule, the why and how to end it (the record's own expire line), plus a `systemMessage` for the user. The docs show both a JSON deny and an exit-2 block labelled `hook error`; no documented field changes that label. The log keeps id and time only. Each part of a compound command (`&&`, `||`, `;`, `|`, `&`, outside quotes) is checked. Lines in `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` with never / don't / do not before a backticked command count too (id `md-xxxxxx`).
 
 ## Safety
 
@@ -95,7 +95,9 @@ solution/
   hooks/hooks.json, run.sh
   hooks/handlers/   session_start, user_prompt_submit, pre_tool_use, post_tool_use_failure, stop
   prompts/          protocol.md: what SessionStart tells Claude
-  lib/nsit/         records, store, redact, render, transcript, cues, capture, hook,
-                    conditions, triggers, stale (to come)
+  lib/nsit/         records (validate, dedupe, apply)  store (lock, atomic write)  redact
+                    transcript (user's words)  cues  capture (Stop)  render  hook (plumbing)
+                    triggers  guard (PreToolUse)  instructions (CLAUDE.md lines)  failure
+                    conditions (until)  stale
 tests/              unit tests of lib/nsit, plus run.sh/handlers as subprocesses
 ```
