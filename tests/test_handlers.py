@@ -175,3 +175,43 @@ def test_corrupt_memory_fails_open_and_keeps_the_file(project):
 @pytest.mark.parametrize("handler", ["session_start", "user_prompt_submit", "stop"])
 def test_bad_input_fails_open(project, handler):
     assert hook(project, handler, None, raw="not json") is None
+
+
+def pre_tool(project, tool, tool_input):
+    return hook(project, "pre_tool_use", {"hook_event_name": "PreToolUse", "tool_name": tool,
+                                          "tool_input": tool_input})
+
+
+NPM_RULE = dict(DECISION, trigger={"tool": "Bash", "prefix": "npm install"})
+
+
+def test_pre_tool_use_adds_the_rule_only_when_the_trigger_matches(project):
+    stop(project, nsit(NPM_RULE), [USER])
+    out = pre_tool(project, "Bash", {"command": "npm install left-pad"})
+    ctx = out["hookSpecificOutput"]["additionalContext"]
+    assert "r1" in ctx and "Use pnpm, not npm" in ctx and "the lockfile is pnpm" in ctx
+    assert "permissionDecision" not in out["hookSpecificOutput"]
+    assert pre_tool(project, "Bash", {"command": "pnpm install"}) is None
+    assert pre_tool(project, "Read", {"file_path": "package.json"}) is None
+
+
+def test_pre_tool_use_edit_glob(project):
+    legacy = {"kind": "rule", "text": "Leave src/legacy alone", "why": "being replaced",
+              "quote": "we use pnpm here", "trigger": {"tool": "Edit|Write", "glob": "src/legacy/**"}}
+    stop(project, nsit(legacy), [USER])
+    out = pre_tool(project, "Edit", {"file_path": str(project / "src/legacy/a.py")})
+    assert "Leave src/legacy alone" in out["hookSpecificOutput"]["additionalContext"]
+    assert pre_tool(project, "Edit", {"file_path": str(project / "src/new.py")}) is None
+
+
+def test_pre_tool_use_skips_expired_records(project):
+    stop(project, nsit(NPM_RULE), [USER])
+    stop(project, nsit({"op": "expire", "id": "r1", "why": "done"}), ["done"])
+    assert pre_tool(project, "Bash", {"command": "npm install"}) is None
+    stop(project, nsit(dict(NPM_RULE, text="old rule", until={"date": "2020-01-01"})), [USER])
+    assert pre_tool(project, "Bash", {"command": "npm install"}) is None
+
+
+def test_pre_tool_use_without_memory_and_with_bad_input(project):
+    assert pre_tool(project, "Bash", {"command": "npm install"}) is None
+    assert hook(project, "pre_tool_use", None, raw="not json") is None
