@@ -85,10 +85,25 @@ def test_stop_keeps_a_decision_with_who_when_source(project):
     out = stop(project, nsit(DECISION), [USER])
     assert out == {"systemMessage": "never-say-it-twice added r1: Use pnpm, not npm"}
     (rec,) = memory(project)["records"]
-    assert rec["id"] == "r1" and rec["who"] == "Ann Dev" and rec["source"] == "user"
+    assert rec["id"] == "r1" and rec["source"] == "user"
+    assert rec["who"] == "Ann Dev" and rec["told_by"] == "Ann Dev"
     assert rec["quote"] == "we use pnpm here, never npm" and rec["when"].endswith("Z")
     text = (project / RULES / "project.md").read_text()
     assert "- r1 decision: Use pnpm, not npm Why: the lockfile is pnpm (Ann Dev, " in text
+
+
+def test_named_decider_is_who_and_git_user_is_told_by(project):
+    said = "Julia decided: never deploy on Fridays"
+    rec_in = {"kind": "decision", "text": "No deploys on Fridays", "why": "no one on call",
+              "quote": said, "who": "Julia"}
+    stop(project, nsit(rec_in), [said])
+    (rec,) = memory(project)["records"]
+    assert rec["who"] == "Julia" and rec["told_by"] == "Ann Dev" and rec["source"] == "user"
+    assert "(Julia, told by Ann Dev, " in (project / RULES / "project.md").read_text()
+
+
+def test_cue_inside_a_path_does_not_block(project):
+    assert stop(project, "Done.", ["I tried ./try-plugin ~/dev/never-say-it-twice on it"]) is None
 
 
 def test_replaying_the_same_stop_changes_nothing(project):
@@ -102,7 +117,8 @@ def test_replaying_the_same_stop_changes_nothing(project):
 def test_unverified_quote_is_dropped_and_source_is_claude(project):
     stop(project, nsit(dict(DECISION, quote="words the user never said")), ["fix the build"])
     (rec,) = memory(project)["records"]
-    assert rec["source"] == "claude" and rec["who"] == "claude" and "quote" not in rec
+    assert rec["source"] == "claude" and rec["told_by"] == "claude" and rec["who"] == "claude"
+    assert "quote" not in rec
 
 
 def test_scoped_record_goes_to_a_paths_file(project):

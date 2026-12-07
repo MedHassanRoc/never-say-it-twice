@@ -27,11 +27,20 @@ def test_valid_add_gets_id_who_when():
     assert memory["next_id"] == 2
 
 
-def test_claude_cannot_set_when_or_id():
+def test_claude_cannot_set_hook_fields():
     memory = new_memory()
-    apply(memory, valid([dict(RULE, when="1999-01-01", id="r99")]), "2026-12-04T18:00:00Z")
-    assert memory["records"][0]["when"] == "2026-12-04T18:00:00Z"
-    assert memory["records"][0]["id"] == "r1"
+    forged = dict(RULE, when="1999-01-01", id="r99", source="user", told_by="CEO")
+    apply(memory, valid([forged]), "2026-12-04T18:00:00Z", who="Ann")
+    rec = memory["records"][0]
+    assert rec["when"] == "2026-12-04T18:00:00Z" and rec["id"] == "r1"
+    assert rec["told_by"] == "Ann" and "source" not in rec
+
+
+def test_who_is_kept_apart_from_told_by():
+    memory = new_memory()
+    apply(memory, valid([dict(RULE, who="Julia")]), "t1", who="MH")
+    rec = memory["records"][0]
+    assert rec["who"] == "Julia" and rec["told_by"] == "MH"
 
 
 def test_duplicate_with_other_case_spacing_and_why_is_skipped():

@@ -22,11 +22,12 @@ def prepare(rec: dict[str, Any], users: list[str], literals: set[str], who: str
     rec = dict(rec)
     if transcript.quote_matches(rec.get("quote"), users):
         rec["source"] = "user"
-        rec.setdefault("who", who)
+        rec["told_by"] = who
     else:
         rec.pop("quote", None)  # an unverified quote is not kept as the user's words
         rec["source"] = "claude"
-        rec.setdefault("who", "claude")
+        rec["told_by"] = "claude"
+    rec.setdefault("who", rec["told_by"])
     return redact.redact_record(rec, literals)
 
 

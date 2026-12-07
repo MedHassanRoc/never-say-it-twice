@@ -29,7 +29,8 @@
 | `kind` | `decision`, `rule` or `lesson` |
 | `text`, `why` | Required. One line each. |
 | `quote` | The user's own words. |
-| `who` | Defaults to git `user.name`, else `"user"`. |
+| `who` | The person who decided or agreed, as Claude writes it when the user names them. Defaults to `told_by`. |
+| `told_by` | Set by the hook: who told Claude. git `user.name` (else `"user"`) when the quote is verified, else `"claude"`. |
 | `when` | Set by the hook, never by Claude. |
 | `source` | Set by the hook: `user` if the quote matches a user message in the transcript, else `claude` (and the unverified quote is dropped). |
 | `id` | Set by the hook (`r1`, `r2`, …). Shown in the rendered rules, so Claude can name a record later. |

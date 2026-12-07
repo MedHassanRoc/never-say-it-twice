@@ -16,10 +16,12 @@ from typing import Any
 KINDS = ("decision", "rule", "lesson")
 UNTIL_KEYS = ("merged", "tag", "exists", "gone", "date")
 MAX_LEN = 300
-# Fields Claude may write on an added record. `when` and `id` belong to the hook:
-# if Claude writes them they are ignored, not trusted.
+# Fields Claude may write on an added record. `who` is the person who decided or
+# agreed. The hook's own fields are ignored if Claude writes them, never trusted:
+# `told_by` is who told Claude (git user.name when the quote is verified), and
+# `source` says whether the quote was found in the user's messages.
 ADD_FIELDS = {"kind", "text", "why", "quote", "who", "scope", "trigger", "until", "replaces"}
-HOOK_FIELDS = {"when", "id"}
+HOOK_FIELDS = {"when", "id", "told_by", "source"}
 
 _BLOCK = re.compile(r"^```nsit[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
 _ID = re.compile(r"^r[1-9][0-9]*$")
@@ -193,8 +195,9 @@ def apply(memory: dict[str, Any], records: list[dict[str, Any]], when: str,
           who: str = "user") -> list[str]:
     """Apply valid records to memory in place. Returns one line per record saying what happened.
 
-    Adds get an id and `when`; a record whose hash is already active is skipped,
-    so replaying the same block changes nothing. Expire moves a record to history.
+    Adds get an id and `when`; `told_by` defaults to `who` (the hook's caller), and
+    `who` to `told_by`. A record whose hash is already active is skipped, so
+    replaying the same block changes nothing. Expire moves a record to history.
     """
     results = []
     for rec in records:
@@ -205,9 +208,10 @@ def apply(memory: dict[str, Any], records: list[dict[str, Any]], when: str,
         if same:
             results.append(f"duplicate of {same['id']}")
             continue
-        stored = {k: v for k, v in rec.items() if k not in HOOK_FIELDS}
+        stored = {k: v for k, v in rec.items() if k not in ("when", "id")}
         stored["id"] = f"r{memory['next_id']}"
-        stored["who"] = rec.get("who") or who
+        stored["told_by"] = rec.get("told_by") or who
+        stored["who"] = rec.get("who") or stored["told_by"]
         stored["when"] = when
         memory["next_id"] += 1
         memory["records"].append(stored)

@@ -19,6 +19,11 @@ def test_line_has_id_text_why_who_date_source():
     assert line(rec("r1", "Use pnpm.")) == "- r1 rule: Use pnpm. Why: because (Ann, 2026-12-04, user)."
 
 
+def test_line_shows_told_by_only_when_different():
+    assert "(Julia, told by MH, 2026-12-04, user)" in line(rec("r1", "x", who="Julia", told_by="MH"))
+    assert "(Ann, 2026-12-04, user)" in line(rec("r1", "x", told_by="Ann"))
+
+
 def test_line_shows_when_it_ends():
     assert line(rec("r2", "x", until={"merged": "redesign"})).endswith("Ends when: merged redesign.")
 
