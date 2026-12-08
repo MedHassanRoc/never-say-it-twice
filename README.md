@@ -6,6 +6,8 @@ A Claude Code plugin that gives Claude a project memory. When you agree somethin
 - it ends when its condition is met;
 - it is blocked once it keeps getting broken.
 
+**Demo (about 3 min):** https://youtu.be/mmLbUKbNRT4, recorded on a small demo project of the author's.
+
 **Requirements:** `python3` >= 3.8 on `PATH` (standard library only), macOS or Linux, git. Without a working `python3` >= 3.8 the plugin shows one warning and does nothing.
 
 ## How it works
